@@ -7,10 +7,6 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -f node_modules/ffmpeg-static/ffmpeg ]; then
-  echo "Can cai FFmpeg. Linux: sudo apt install ffmpeg. Android Termux: pkg install ffmpeg."
-fi
-
 if [ ! -d node_modules ]; then
   echo "Dang cai dat thu vien..."
   npm install

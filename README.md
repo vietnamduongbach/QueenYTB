@@ -1,62 +1,58 @@
 # QueenYTB
 
-QueenYTB là ứng dụng tìm và phát video YouTube trên thiết bị của bạn. Cùng một mã nguồn chạy trên **Windows**, **Linux** và **Android**.
+QueenYTB là client giống NewPipe, chạy trên **Android**, **Linux** và **Windows**.
 
-Ứng dụng chỉ mở tại `http://127.0.0.1:3210` trên chính máy đang chạy. Máy khác trong mạng không vào được.
+Khác biệt duy nhất: tìm kiếm và lấy luồng video/audio do API quyết định.
 
-## Yêu cầu chung
+- Trang API: https://youtubeapi.queensoft.me/
+- Hướng dẫn API: https://youtubeapi.queensoft.me/#api-guide
 
-- Node.js 18 trở lên
-- FFmpeg để ghép video 1080p
-- Trình duyệt: Chrome, Edge, Firefox hoặc trình duyệt Android
+## Luồng hoạt động giống NewPipe
 
-## Windows
+1. Client gọi tìm kiếm.
+2. API trả danh sách kết quả (`relatedItems`).
+3. Người dùng mở một video.
+4. Client gọi thông tin luồng.
+5. API trả `videoStreams`, `videoOnlyStreams`, `audioStreams` và cặp luồng `selected`.
+6. Client phát bằng luồng API đã chọn.
 
-1. Cài Node.js từ https://nodejs.org
-2. Double-click `QueenYTB.bat`
-3. Trình duyệt mở `http://127.0.0.1:3210`
+Client không tự tách YouTube, không tự chọn luồng.
 
-## Linux
+## API client dùng
+
+| Việc NewPipe làm trên máy | QueenYTB gọi |
+| --- | --- |
+| Search | `GET https://youtubeapi.queensoft.me/api/search?q=` |
+| Mở video, lấy stream | `GET https://youtubeapi.queensoft.me/api/streams/:videoId` |
+| Phát | `GET https://youtubeapi.queensoft.me/api/stream/:videoId` |
+
+## Chạy client
+
+Cần Node.js 18 trở lên. Không cần FFmpeg trên máy client.
+
+### Windows
+
+Double-click `QueenYTB.bat`.
+
+### Linux
 
 ```bash
-sudo apt update
-sudo apt install -y nodejs npm ffmpeg
 cd QueenYTB
 bash start.sh
 ```
 
-Mở `http://127.0.0.1:3210`.
+### Android
 
-## Android
-
-Android chạy QueenYTB qua Termux:
-
-1. Cài [Termux](https://f-droid.org/packages/com.termux/) và Chrome.
-2. Chép thư mục QueenYTB vào máy, ví dụ `~/QueenYTB`.
-3. Trong Termux:
-
-```bash
-bash install-android.sh
-bash start.sh
-```
-
+1. Cài Termux và Chrome.
+2. Chép thư mục QueenYTB vào `~/QueenYTB`.
+3. Chạy `bash install-android.sh` rồi `bash start.sh`.
 4. Mở Chrome tại `http://127.0.0.1:3210`.
-5. Có thể chọn **Thêm vào màn hình chính** để mở như ứng dụng.
 
-Giữ Termux chạy khi đang xem video.
-
-## Cách dùng
-
-1. Nhập tên bài hát hoặc video.
-2. Bấm **Tìm kiếm**.
-3. Bấm **Phát**.
-4. Tua bằng thanh thời gian khi file phát đã sẵn sàng.
-
-Chất lượng tối đa là 1080p. File tạm để tua nằm trong `data/cache` trên thiết bị đang chạy.
+Mở [http://127.0.0.1:3210](http://127.0.0.1:3210).
 
 ## Phạm vi
 
-- Chỉ lắng nghe `127.0.0.1`
+- Client chỉ lắng nghe `127.0.0.1`
+- Tìm kiếm và xử lý luồng nằm trên API
 - Không dùng cookie đăng nhập
 - Không có nút tải video
-- Nội dung thuộc chủ sở hữu trên YouTube. Hãy xem trên thiết bị của bạn và tuân thủ điều khoản YouTube

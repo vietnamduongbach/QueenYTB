@@ -2,10 +2,10 @@
 set -euo pipefail
 
 pkg update -y
-pkg install -y nodejs ffmpeg git
+pkg install -y nodejs git
 
 ROOT="$HOME/QueenYTB"
-if [ ! -d "$ROOT/.git" ] && [ ! -f "$ROOT/server.js" ]; then
+if [ ! -f "$ROOT/server.js" ]; then
   echo "Hay chep thu muc QueenYTB vao $ROOT roi chay lai script nay."
   exit 1
 fi
