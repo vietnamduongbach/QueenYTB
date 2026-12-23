@@ -1,0 +1,6 @@
+node_modules/
+.env
+*.log
+data/cache/*.mp4
+data/cache/*.tmp
+.DS_Store

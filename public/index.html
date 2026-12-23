@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QueenYTB</title>
+  <meta name="theme-color" content="#0f1115">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #181c24;
+      --text: #f3f5f8;
+      --muted: #a7b0c0;
+      --line: #2a3140;
+      --accent: #ff3b3b;
+      --accent-2: #ffd166;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: radial-gradient(circle at top, #1b2230 0%, var(--bg) 48%);
+      color: var(--text);
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    }
+    .page { width: min(1080px, calc(100% - 32px)); margin: 0 auto; padding: calc(28px + env(safe-area-inset-top)) 0 calc(72px + env(safe-area-inset-bottom)); }
+    .eyebrow { margin: 0; color: var(--accent-2); letter-spacing: .12em; text-transform: uppercase; font-size: .78rem; font-weight: 700; }
+    h1 { margin: 8px 0 12px; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.15; }
+    .lead { margin: 0 0 24px; color: var(--muted); max-width: 42rem; line-height: 1.6; }
+    .search { display: flex; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 10px; }
+    .search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font-size: 1.05rem; padding: 12px 14px; }
+    .search button, .try-row button { border: 0; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 700; cursor: pointer; }
+    .search button { padding: 0 22px; min-height: 46px; }
+    .try-row button, .try-row a { min-height: 44px; }
+    .try-row { display: flex; flex-wrap: wrap; gap: 10px; }
+    .try-row button, .try-row a { padding: 10px 14px; border-radius: 10px; text-decoration: none; }
+    .try-row a { background: #2a3344; color: var(--text); font-weight: 700; }
+    .status { margin-top: 24px; padding: 16px 18px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+    .status.error { color: #ffb4b4; border-color: #5a2a2a; }
+    .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 16px; margin-top: 24px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+    .card img, .card video { display: block; width: 100%; aspect-ratio: 16/9; background: #000; object-fit: cover; }
+    .card-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .card h2 { margin: 0; font-size: 1.05rem; line-height: 1.4; }
+    .meta { margin: 0; color: var(--muted); }
+    .seek-row { display: flex; gap: 8px; align-items: center; padding: 8px 10px; background: #10141b; }
+    .seek-row input { flex: 1; }
+    .seek-row span { color: var(--muted); font-size: .82rem; min-width: 88px; text-align: right; }
+    details { margin: 0; }
+    summary { color: var(--accent-2); cursor: pointer; font-weight: 600; }
+    dl { margin: 8px 0 0; font-size: .88rem; }
+    dl div { border-top: 1px solid var(--line); padding: 8px 0; display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 6px; }
+    dt { color: var(--muted); }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    @media (max-width: 640px) {
+      .search { flex-direction: column; }
+      .search button { height: 46px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <p class="eyebrow">Android · Linux · Windows</p>
+    <h1>QueenYTB</h1>
+    <p id="health" class="lead">Đang kiểm tra ứng dụng…</p>
+    <form id="search-form" class="search">
+      <input type="search" id="query" aria-label="Từ khóa" placeholder="Tên bài hát, ca sĩ hoặc video…" required>
+      <button>Tìm kiếm</button>
+    </form>
+    <p id="status" class="status" hidden></p>
+    <section id="results" class="results"></section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    function add(parent, tag, text, cls) {
+      const el = document.createElement(tag);
+      if (text != null) el.textContent = text;
+      if (cls) el.className = cls;
+      parent.append(el);
+      return el;
+    }
+    async function readJson(response) {
+      const text = await response.text();
+      try { return JSON.parse(text); }
+      catch { throw new Error(response.ok ? "Phản hồi không phải JSON." : "HTTP " + response.status); }
+    }
+    function formatClock(total) {
+      const seconds = Math.max(0, Math.floor(Number(total) || 0));
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      const secs = seconds % 60;
+      if (hours > 0) return hours + ":" + String(minutes).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+      return minutes + ":" + String(secs).padStart(2, "0");
+    }
+    function streamUrl(id, startAt) {
+      const base = "/api/stream/" + encodeURIComponent(id);
+      return startAt > 0 ? base + "?t=" + encodeURIComponent(String(startAt)) : base;
+    }
+    function attachSeekBar(media, video, id, durationSeconds, durationText) {
+      if (!(durationSeconds > 0)) return;
+      const row = add(media, "div", null, "seek-row");
+      const bar = add(row, "input");
+      bar.type = "range";
+      bar.min = "0";
+      bar.max = String(durationSeconds);
+      bar.step = "1";
+      bar.value = "0";
+      const label = add(row, "span", "0:00 / " + (durationText || formatClock(durationSeconds)));
+      let dragging = false;
+      const canNativeSeek = () => video.dataset.seekable === "1" || (
+        Number.isFinite(video.duration) &&
+        video.duration >= durationSeconds - 1.5 &&
+        video.seekable &&
+        video.seekable.length
+      );
+      const shownTime = () => canNativeSeek()
+        ? video.currentTime
+        : Number(video.dataset.offset || 0) + (video.currentTime || 0);
+      const sync = () => {
+        if (dragging) return;
+        const current = shownTime();
+        bar.value = String(Math.min(durationSeconds, Math.floor(current)));
+        label.textContent = formatClock(current) + " / " + (durationText || formatClock(durationSeconds));
+      };
+      bar.addEventListener("pointerdown", () => { dragging = true; });
+      bar.addEventListener("pointerup", () => { dragging = false; });
+      bar.addEventListener("input", () => {
+        label.textContent = formatClock(bar.value) + " / " + (durationText || formatClock(durationSeconds));
+      });
+      const seekTo = (target) => {
+        if (canNativeSeek()) {
+          video.currentTime = target;
+          video.play().catch(() => {});
+          return;
+        }
+        video.dataset.offset = String(target);
+        video.src = streamUrl(id, target);
+        video.play().catch(() => {});
+      };
+      bar.addEventListener("change", () => {
+        dragging = false;
+        seekTo(Number(bar.value) || 0);
+      });
+      video.addEventListener("timeupdate", sync);
+    }
+    async function switchToSeekableWhenReady(id, video) {
+      for (let i = 0; i < 600; i++) {
+        if (!video.isConnected) return;
+        try {
+          const response = await fetch("/api/stream/" + encodeURIComponent(id), { method: "HEAD", cache: "no-store" });
+          const length = Number(response.headers.get("content-length") || 0);
+          if (response.ok && length > 0 && response.headers.get("accept-ranges") === "bytes") {
+            if (video.dataset.seekable === "1") return;
+            const hint = Number(video.dataset.durationHint || 0);
+            const time = Number.isFinite(video.duration) && hint > 0 && video.duration >= hint - 1.5
+              ? video.currentTime
+              : (Number(video.dataset.offset || 0) + (video.currentTime || 0));
+            const paused = video.paused;
+            video.dataset.seekable = "1";
+            video.dataset.offset = "0";
+            video.src = "/api/stream/" + encodeURIComponent(id) + "?ready=1";
+            video.addEventListener("loadedmetadata", () => {
+              if (time > 0) video.currentTime = time;
+              if (!paused) video.play().catch(() => {});
+            }, { once: true });
+            return;
+          }
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    }
+    function render(item) {
+      const card = add($("results"), "article", null, "card");
+      const id = item.videoId || item.id;
+      const media = add(card, "div", null, "media");
+      if (item.thumbnail) {
+        const img = add(media, "img");
+        img.alt = item.title || id;
+        img.loading = "lazy";
+        img.src = item.thumbnail;
+      }
+      const body = add(card, "div", null, "card-body");
+      add(body, "h2", item.title || id);
+      add(body, "p", [item.channelTitle || item.author, item.duration].filter(Boolean).join(" · "), "meta");
+      const actions = add(body, "div", null, "try-row");
+      const play = add(actions, "button", "Phát");
+      play.onclick = () => {
+        document.querySelectorAll("video").forEach((v) => v.pause());
+        media.replaceChildren();
+        const video = add(media, "video");
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = "auto";
+        video.dataset.durationHint = String(Number(item.durationSeconds) || 0);
+        play.textContent = "Đang phát…";
+        video.onloadedmetadata = () => { play.textContent = "Phát lại"; };
+        video.onerror = () => { play.textContent = "Lỗi phát · Thử lại"; };
+        video.src = "/api/stream/" + encodeURIComponent(id);
+        video.play().catch(() => { play.textContent = "Thử phát lại"; });
+        attachSeekBar(media, video, id, Number(item.durationSeconds) || 0, item.duration || "");
+        switchToSeekableWhenReady(id, video);
+      };
+      if (/^https?:\/\//i.test(item.youtubeUrl)) {
+        const watch = add(actions, "a", "YouTube");
+        watch.href = item.youtubeUrl;
+        watch.target = "_blank";
+        watch.rel = "noopener noreferrer";
+      }
+      const more = add(body, "details");
+      add(more, "summary", "Chi tiết");
+      const info = add(more, "div");
+      let loaded = false;
+      more.ontoggle = async () => {
+        if (!more.open || loaded) return;
+        loaded = true;
+        info.textContent = "Đang lấy thông tin…";
+        try {
+          const response = await fetch("/api/mp4/" + encodeURIComponent(id));
+          const data = await readJson(response);
+          if (!response.ok) {
+            info.textContent = (data.error || ("HTTP " + response.status)) + " · Đóng và mở lại để thử lại.";
+            loaded = false;
+            return;
+          }
+          info.textContent = "";
+          const list = add(info, "dl");
+          for (const [key, value] of Object.entries(data)) {
+            const row = add(list, "div");
+            add(row, "dt", key);
+            add(row, "dd", value == null ? "" : String(value));
+          }
+          loaded = true;
+        } catch (err) {
+          info.textContent = err.message + " · Đóng và mở lại để thử lại.";
+          loaded = false;
+        }
+      };
+    }
+    let active;
+    async function search(query) {
+      active?.abort();
+      active = new AbortController();
+      $("results").replaceChildren();
+      const status = $("status");
+      status.hidden = false;
+      status.className = "status";
+      status.textContent = query ? "Đang tìm video…" : "Vui lòng nhập từ khóa.";
+      if (!query) return;
+      try {
+        const response = await fetch("/api/search?q=" + encodeURIComponent(query), { signal: active.signal });
+        const data = await readJson(response);
+        if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+        const videos = data.videos || data.results || [];
+        status.textContent = (data.resultCount ?? videos.length) + " kết quả cho “" + data.query + "”";
+        videos.forEach(render);
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        status.className = "status error";
+        status.textContent = err.message;
+      }
+    }
+    $("search-form").onsubmit = (event) => {
+      event.preventDefault();
+      search($("query").value.trim());
+    };
+    fetch("/api/health").then((response) => response.json()).then((data) => {
+      $("health").textContent = data.ok
+        ? "QueenYTB đang chạy trên thiết bị này. Tối đa " + data.maxQuality + "."
+        : "Ứng dụng gặp lỗi.";
+    }).catch(() => {
+      $("health").textContent = "Không kiểm tra được ứng dụng.";
+    });
+  </script>
+</body>
+</html>
