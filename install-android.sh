@@ -12,5 +12,5 @@ fi
 
 cd "$ROOT"
 npm install
-echo "Chay: bash start.sh"
-echo "Sau do mo Chrome tai http://127.0.0.1:3210"
+echo "Ban Android dung hang ngay la file dist/QueenYTB.apk."
+echo "Termux chi dung de thu. Cai APK roi mo QueenYTB."

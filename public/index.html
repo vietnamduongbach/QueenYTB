@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f1115">
   <link rel="manifest" href="/manifest.webmanifest">
   <style>
-    :root { --bg:#0f1115; --panel:#181c24; --text:#f3f5f8; --muted:#a7b0c0; --line:#2a3140; --accent:#ff3b3b; --gold:#ffd166; }
+    :root { --bg:#0f1115; --panel:#181c24; --text:#f3f5f8; --muted:#a7b0c0; --line:#2a3140; --accent:#ff3b3b; }
     * { box-sizing: border-box; }
     html, body { margin: 0; min-height: 100%; background: #0f1115; color: var(--text); font-family: "Segoe UI", Tahoma, sans-serif; }
     .page { width: min(980px, calc(100% - 24px)); margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 0 calc(40px + env(safe-area-inset-bottom)); }
@@ -20,10 +20,6 @@
     .item img { width: 148px; aspect-ratio: 16/9; object-fit: cover; border-radius: 10px; background: #000; }
     .item h2 { margin: 0 0 6px; font-size: 1rem; line-height: 1.35; }
     video { width: 100%; background: #000; border-radius: 14px; margin: 12px 0; }
-    audio { width: 100%; margin: 0 0 12px; }
-    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 12px; }
-    .panel h3 { margin: 0 0 8px; font-size: 1rem; color: var(--gold); }
-    .stream { border-top: 1px solid var(--line); padding: 8px 0; font-size: .9rem; overflow-wrap: anywhere; }
     .back { background: #2a3344; margin-bottom: 12px; }
     @media (max-width: 640px) {
       .search { flex-direction: column; }
@@ -36,7 +32,7 @@
   <main class="page">
     <section id="search-view">
       <h1>QueenYTB</h1>
-      <p id="health" class="lead">Đang kết nối API…</p>
+      <p id="health" class="lead">Đang kiểm tra kết nối…</p>
       <form id="search-form" class="search">
         <input id="query" type="search" placeholder="Tìm video hoặc bài hát…" required>
         <button>Tìm</button>
@@ -49,150 +45,258 @@
       <h1 id="video-title">Đang mở video…</h1>
       <p id="video-meta" class="meta"></p>
       <video id="player" controls playsinline></video>
-      <audio id="audio" controls></audio>
       <p id="player-status" class="status"></p>
-      <div class="panel">
-        <h3>Luồng API đã chọn</h3>
-        <div id="selected"></div>
-      </div>
-      <div class="panel">
-        <h3>videoStreams</h3>
-        <div id="video-streams"></div>
-      </div>
-      <div class="panel">
-        <h3>videoOnlyStreams</h3>
-        <div id="video-only-streams"></div>
-      </div>
-      <div class="panel">
-        <h3>audioStreams</h3>
-        <div id="audio-streams"></div>
-      </div>
     </section>
   </main>
   <script>
     const $ = (id) => document.getElementById(id);
+    const RETRY_CODES = new Set(["PROXY_TIMEOUT", "PROXY_CONNECTION", "PROXY_UNAVAILABLE", "STREAM_TIMEOUT", "STREAM_LOOKUP_FAILED"]);
+    const session = {
+      videoId: "",
+      playId: "",
+      refreshCount: 0,
+      stallTimer: 0,
+      lastTime: 0,
+      lastMove: 0,
+      opening: false
+    };
+
     async function readJson(response) {
       const text = await response.text();
       try { return JSON.parse(text); }
       catch { throw new Error(response.ok ? "Phản hồi không phải JSON." : "HTTP " + response.status); }
     }
-    function stopPlayback() {
-      $("player").pause();
-      $("audio").pause();
-      $("player").removeAttribute("src");
-      $("audio").removeAttribute("src");
-      $("player").load();
-      $("audio").load();
+
+    function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+
+    async function apiGet(path, timeoutMs) {
+      let lastError = new Error("Không kết nối được.");
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const response = await fetch(path, { signal: controller.signal });
+          const data = await readJson(response);
+          if (response.ok) return data;
+          const error = new Error(data.error || ("HTTP " + response.status));
+          error.status = response.status;
+          error.code = data.code || "";
+          if (response.status === 400 || response.status === 404) throw error;
+          if (response.status !== 503 || (error.code && !RETRY_CODES.has(error.code))) throw error;
+          lastError = error;
+        } catch (error) {
+          if (error.status === 400 || error.status === 404) throw error;
+          lastError = error.name === "AbortError" ? new Error("Hết thời gian chờ.") : error;
+        } finally {
+          clearTimeout(timer);
+        }
+        if (attempt < 2) await wait(attempt === 0 ? 1000 : 2000);
+      }
+      throw lastError;
     }
-    function showSearch() {
-      stopPlayback();
+
+    async function stopSession() {
+      $("player").pause();
+      $("player").removeAttribute("src");
+      $("player").load();
+      clearTimeout(session.stallTimer);
+      if (session.playId) {
+        const id = session.playId;
+        session.playId = "";
+        fetch("/local/session/" + id + "/stop", { method: "POST" }).catch(() => {});
+      }
+    }
+
+    async function showSearch() {
+      await stopSession();
+      session.videoId = "";
+      session.refreshCount = 0;
       $("player-view").hidden = true;
       $("search-view").hidden = false;
     }
-    function syncAudio() {
-      if (Math.abs($("audio").currentTime - $("player").currentTime) > 0.25) {
-        $("audio").currentTime = $("player").currentTime;
-      }
+
+    function watchStall() {
+      clearTimeout(session.stallTimer);
+      session.lastTime = $("player").currentTime || 0;
+      session.lastMove = Date.now();
+      session.stallTimer = setInterval(() => {
+        const player = $("player");
+        if (player.paused || player.ended || session.opening) return;
+        if (Math.abs(player.currentTime - session.lastTime) > 0.2) {
+          session.lastTime = player.currentTime;
+          session.lastMove = Date.now();
+          return;
+        }
+        if (Date.now() - session.lastMove >= 8000) refreshPlayback("Đang làm mới luồng…");
+      }, 1000);
     }
-    function renderStreams(target, streams, kind) {
-      target.replaceChildren();
-      if (!streams.length) {
-        target.textContent = "Không có luồng.";
+
+    async function startPlayback(info, resumeAt) {
+      const selected = info.selected || {};
+      const videoUrl = selected.videoStream?.url;
+      const audioUrl = selected.audioStream?.url;
+      if (!videoUrl || !audioUrl) throw new Error("Chưa đủ luồng hình và tiếng.");
+      const created = await fetch("/local/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ videoId: session.videoId, videoUrl, audioUrl })
+      }).then(readJson);
+      if (!created.playUrl) throw new Error(created.error || "Không tạo được phiên phát.");
+      session.playId = created.id;
+      $("video-title").textContent = info.name || $("video-title").textContent;
+      $("video-meta").textContent = [info.uploaderName, info.duration ? info.duration + " giây" : "", selected.quality].filter(Boolean).join(" · ");
+      $("player-status").textContent = resumeAt > 0.25 ? "Đang làm mới luồng…" : "Đang chuẩn bị phát…";
+      const player = $("player");
+      player.src = created.playUrl + (resumeAt > 0.25 ? ("?t=" + encodeURIComponent(resumeAt.toFixed(3))) : "");
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Hết thời gian chờ luồng.")), 120000);
+        const onReady = () => { cleanup(); resolve(); };
+        const onFail = () => { cleanup(); reject(new Error("Không tải được luồng.")); };
+        const cleanup = () => {
+          clearTimeout(timer);
+          player.removeEventListener("loadeddata", onReady);
+          player.removeEventListener("error", onFail);
+        };
+        player.addEventListener("loadeddata", onReady);
+        player.addEventListener("error", onFail);
+      });
+      await player.play().catch(() => {});
+      $("player-status").textContent = "Đang phát.";
+      watchStall();
+    }
+
+    $("player").addEventListener("error", () => {
+      if (session.opening || !session.videoId) return;
+      refreshPlayback("Đang làm mới luồng…");
+    });
+    $("player").addEventListener("seeking", async () => {
+      const player = $("player");
+      const target = player.currentTime || 0;
+      if (session.opening || !session.playId || target < 0.25) return;
+      const canSeek = player.seekable.length && player.seekable.end(player.seekable.length - 1) >= target - 0.3;
+      if (canSeek && Number.isFinite(player.duration) && player.duration >= target) return;
+      session.opening = true;
+      $("player-status").textContent = "Đang chuẩn bị tua…";
+      try {
+        for (let i = 0; i < 180; i++) {
+          const head = await fetch(player.currentSrc, { method: "HEAD" });
+          if (head.headers.get("Accept-Ranges") === "bytes") break;
+          await wait(500);
+        }
+        const src = player.currentSrc;
+        player.src = src;
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("Hết thời gian chờ luồng.")), 30000);
+          const onReady = () => { cleanup(); resolve(); };
+          const onFail = () => { cleanup(); reject(new Error("Không tải được luồng.")); };
+          const cleanup = () => {
+            clearTimeout(timer);
+            player.removeEventListener("loadeddata", onReady);
+            player.removeEventListener("error", onFail);
+          };
+          player.addEventListener("loadeddata", onReady);
+          player.addEventListener("error", onFail);
+        });
+        player.currentTime = target;
+        await player.play().catch(() => {});
+        $("player-status").textContent = "Đang phát.";
+      } catch (error) {
+        $("player-status").textContent = error.message || "Không tua được.";
+      } finally {
+        session.opening = false;
+      }
+    });
+
+    async function refreshPlayback(message) {
+      if (!session.videoId || session.opening) return;
+      if (session.refreshCount >= 3) {
+        $("player-status").textContent = "Không phát tiếp được. Hãy mở lại video.";
         return;
       }
-      streams.forEach((stream) => {
-        const row = document.createElement("div");
-        row.className = "stream";
-        if (kind === "audio") {
-          row.textContent = [stream.quality || "audio", stream.averageBitrate ? stream.averageBitrate + " kbps" : "", stream.mimeType, "itag " + stream.formatId].filter(Boolean).join(" · ");
-        } else {
-          row.textContent = [stream.resolution, stream.fps ? stream.fps + "fps" : "", stream.mimeType, stream.isVideoOnly ? "chỉ hình" : "hình + tiếng", "itag " + stream.formatId].filter(Boolean).join(" · ");
-        }
-        target.append(row);
-      });
+      session.opening = true;
+      session.refreshCount += 1;
+      const resumeAt = $("player").currentTime || 0;
+      $("player-status").textContent = message || "Đang làm mới luồng…";
+      try {
+        await stopSession();
+        const info = await apiGet("/api/streams/" + encodeURIComponent(session.videoId), 20000);
+        await startPlayback(info, resumeAt);
+      } catch (error) {
+        $("player-status").textContent = error.message || "Mất kết nối.";
+      } finally {
+        session.opening = false;
+      }
     }
+
     async function openStream(item) {
+      await stopSession();
+      session.videoId = item.videoId;
+      session.refreshCount = 0;
       $("search-view").hidden = true;
       $("player-view").hidden = false;
-      $("video-title").textContent = item.name || item.title || item.videoId;
+      $("video-title").textContent = item.name || item.videoId;
       $("video-meta").textContent = [item.uploaderName, item.durationText].filter(Boolean).join(" · ");
-      $("selected").textContent = "Đang lấy luồng từ API…";
-      $("player-status").textContent = "Đang lấy luồng từ API…";
-      const response = await fetch("/api/streams/" + encodeURIComponent(item.videoId));
-      const info = await readJson(response);
-      if (!response.ok) throw new Error(info.error || ("HTTP " + response.status));
-      $("video-title").textContent = info.name || $("video-title").textContent;
-      $("video-meta").textContent = [info.uploaderName, info.duration ? info.duration + " giây" : "", info.selected?.quality].filter(Boolean).join(" · ");
-      const selected = info.selected || {};
-      $("selected").textContent = [
-        "mode " + (selected.mode || ""),
-        selected.quality || "",
-        selected.videoStream ? ("video itag " + selected.videoStream.formatId) : "",
-        selected.audioStream ? ("audio itag " + selected.audioStream.formatId) : "audio nằm trong videoStreams"
-      ].filter(Boolean).join(" · ");
-      renderStreams($("video-streams"), info.videoStreams || [], "video");
-      renderStreams($("video-only-streams"), info.videoOnlyStreams || [], "video");
-      renderStreams($("audio-streams"), info.audioStreams || [], "audio");
-      const videoUrl = selected.videoStream?.url || info.directVideoUrl;
-      const audioUrl = selected.audioStream?.url || info.directAudioUrl;
-      if (!videoUrl || !audioUrl) throw new Error("API chưa trả đủ luồng hình và tiếng.");
-      $("player-status").textContent = "Đang phát luồng API đã chọn.";
-      $("player").src = videoUrl;
-      $("audio").src = audioUrl;
-      $("player").play().catch(() => {});
-      $("audio").play().catch(() => {});
+      $("player-status").textContent = "Đang lấy luồng…";
+      session.opening = true;
+      try {
+        const info = await apiGet("/api/streams/" + encodeURIComponent(item.videoId), 20000);
+        await startPlayback(info, 0);
+      } catch (error) {
+        $("player-status").textContent = error.message || "Không mở được video.";
+      } finally {
+        session.opening = false;
+      }
     }
+
     async function search(query) {
       const status = $("status");
       status.hidden = false;
       status.textContent = "Đang tìm…";
       $("results").replaceChildren();
-      const response = await fetch("/api/search?q=" + encodeURIComponent(query));
-      const data = await readJson(response);
-      if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
-      const items = data.relatedItems || [];
-      status.textContent = items.length + " kết quả cho “" + (data.searchString || query) + "”";
-      items.forEach((item) => {
-        const button = document.createElement("button");
-        button.className = "item";
-        button.type = "button";
-        const img = document.createElement("img");
-        img.src = item.thumbnailUrl || "";
-        img.alt = item.name || "";
-        const body = document.createElement("div");
-        const title = document.createElement("h2");
-        title.textContent = item.name || item.videoId;
-        const meta = document.createElement("p");
-        meta.className = "meta";
-        meta.textContent = [item.uploaderName, item.durationText].filter(Boolean).join(" · ");
-        body.append(title, meta);
-        button.append(img, body);
-        button.onclick = () => openStream(item).catch((err) => {
-          $("selected").textContent = err.message;
-          $("player-status").textContent = err.message;
+      try {
+        const data = await apiGet("/api/search?q=" + encodeURIComponent(query), 15000);
+        const items = data.relatedItems || [];
+        status.textContent = items.length + " kết quả cho “" + (data.searchString || query) + "”";
+        items.forEach((item) => {
+          const button = document.createElement("button");
+          button.className = "item";
+          button.type = "button";
+          const img = document.createElement("img");
+          img.src = item.thumbnailUrl || "";
+          img.alt = item.name || "";
+          const body = document.createElement("div");
+          const title = document.createElement("h2");
+          title.textContent = item.name || item.videoId;
+          const meta = document.createElement("p");
+          meta.className = "meta";
+          meta.textContent = [item.uploaderName, item.durationText].filter(Boolean).join(" · ");
+          body.append(title, meta);
+          button.append(img, body);
+          button.onclick = () => openStream(item);
+          $("results").append(button);
         });
-        $("results").append(button);
-      });
+      } catch (error) {
+        status.textContent = error.message || "Mất mạng.";
+      }
     }
+
     $("search-form").onsubmit = (event) => {
       event.preventDefault();
-      search($("query").value.trim()).catch((err) => {
-        $("status").hidden = false;
-        $("status").textContent = err.message;
-      });
+      search($("query").value.trim());
     };
-    $("back").onclick = showSearch;
-    $("player").ontimeupdate = syncAudio;
-    $("player").onplay = () => { $("audio").currentTime = $("player").currentTime; $("audio").play().catch(() => {}); };
-    $("player").onpause = () => $("audio").pause();
-    $("player").onseeked = () => { $("audio").currentTime = $("player").currentTime; };
-    $("player").onended = () => $("audio").pause();
-    fetch("/api/health").then(readJson).then((data) => {
-      $("health").textContent = data.ok
-        ? "Client gọi API " + (data.apiBase || "https://youtubeapi.queensoft.me") + ". Tối đa " + data.maxQuality + "."
-        : "API chưa sẵn sàng.";
+    $("back").onclick = () => { showSearch(); };
+    $("player").onended = () => { $("player-status").textContent = "Đã phát xong."; };
+    window.addEventListener("offline", () => {
+      $("player-status").textContent = "Mất mạng.";
+      $("health").textContent = "Mất mạng.";
+    });
+    window.addEventListener("online", () => {
+      if (session.videoId) refreshPlayback("Đang làm mới luồng…");
+    });
+    apiGet("/api/health", 8000).then((data) => {
+      $("health").textContent = data.ok ? "Sẵn sàng tìm và xem video. Tối đa " + (data.maxQuality || "1080p") + "." : "Chưa sẵn sàng.";
     }).catch(() => {
-      $("health").textContent = "Không kết nối được API.";
+      $("health").textContent = "Không kết nối được.";
     });
   </script>
 </body>

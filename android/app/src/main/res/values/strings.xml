@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">QueenYTB</string>
+    <string name="search_hint">Tìm video hoặc bài hát…</string>
+    <string name="search">Tìm</string>
+    <string name="back">Quay lại</string>
+</resources>

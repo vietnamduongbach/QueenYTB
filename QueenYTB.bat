@@ -6,6 +6,12 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+where ffmpeg >nul 2>nul
+if errorlevel 1 (
+  echo Can cai FFmpeg de phat video.
+  pause
+  exit /b 1
+)
 if not exist node_modules (
   echo Dang cai dat thu vien...
   call npm install

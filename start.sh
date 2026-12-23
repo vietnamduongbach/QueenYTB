@@ -7,6 +7,11 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  echo "Can cai FFmpeg de phat video."
+  exit 1
+fi
+
 if [ ! -d node_modules ]; then
   echo "Dang cai dat thu vien..."
   npm install
