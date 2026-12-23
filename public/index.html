@@ -20,6 +20,7 @@
     .item img { width: 148px; aspect-ratio: 16/9; object-fit: cover; border-radius: 10px; background: #000; }
     .item h2 { margin: 0 0 6px; font-size: 1rem; line-height: 1.35; }
     video { width: 100%; background: #000; border-radius: 14px; margin: 12px 0; }
+    audio { width: 100%; margin: 0 0 12px; }
     .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 12px; }
     .panel h3 { margin: 0 0 8px; font-size: 1rem; color: var(--gold); }
     .stream { border-top: 1px solid var(--line); padding: 8px 0; font-size: .9rem; overflow-wrap: anywhere; }
@@ -48,6 +49,8 @@
       <h1 id="video-title">Đang mở video…</h1>
       <p id="video-meta" class="meta"></p>
       <video id="player" controls playsinline></video>
+      <audio id="audio" controls></audio>
+      <p id="player-status" class="status"></p>
       <div class="panel">
         <h3>Luồng API đã chọn</h3>
         <div id="selected"></div>
@@ -73,11 +76,23 @@
       try { return JSON.parse(text); }
       catch { throw new Error(response.ok ? "Phản hồi không phải JSON." : "HTTP " + response.status); }
     }
-    function showSearch() {
+    function stopPlayback() {
       $("player").pause();
+      $("audio").pause();
       $("player").removeAttribute("src");
+      $("audio").removeAttribute("src");
+      $("player").load();
+      $("audio").load();
+    }
+    function showSearch() {
+      stopPlayback();
       $("player-view").hidden = true;
       $("search-view").hidden = false;
+    }
+    function syncAudio() {
+      if (Math.abs($("audio").currentTime - $("player").currentTime) > 0.25) {
+        $("audio").currentTime = $("player").currentTime;
+      }
     }
     function renderStreams(target, streams, kind) {
       target.replaceChildren();
@@ -102,6 +117,7 @@
       $("video-title").textContent = item.name || item.title || item.videoId;
       $("video-meta").textContent = [item.uploaderName, item.durationText].filter(Boolean).join(" · ");
       $("selected").textContent = "Đang lấy luồng từ API…";
+      $("player-status").textContent = "Đang lấy luồng từ API…";
       const response = await fetch("/api/streams/" + encodeURIComponent(item.videoId));
       const info = await readJson(response);
       if (!response.ok) throw new Error(info.error || ("HTTP " + response.status));
@@ -117,12 +133,14 @@
       renderStreams($("video-streams"), info.videoStreams || [], "video");
       renderStreams($("video-only-streams"), info.videoOnlyStreams || [], "video");
       renderStreams($("audio-streams"), info.audioStreams || [], "audio");
-      if (selected.mode === "direct" && selected.videoStream?.formatId) {
-        $("player").src = "/api/media/" + encodeURIComponent(info.videoId) + "/" + encodeURIComponent(selected.videoStream.formatId);
-      } else {
-        $("player").src = "/api/stream/" + encodeURIComponent(info.videoId);
-      }
+      const videoUrl = selected.videoStream?.url || info.directVideoUrl;
+      const audioUrl = selected.audioStream?.url || info.directAudioUrl;
+      if (!videoUrl || !audioUrl) throw new Error("API chưa trả đủ luồng hình và tiếng.");
+      $("player-status").textContent = "Đang phát luồng API đã chọn.";
+      $("player").src = videoUrl;
+      $("audio").src = audioUrl;
       $("player").play().catch(() => {});
+      $("audio").play().catch(() => {});
     }
     async function search(query) {
       const status = $("status");
@@ -151,6 +169,7 @@
         button.append(img, body);
         button.onclick = () => openStream(item).catch((err) => {
           $("selected").textContent = err.message;
+          $("player-status").textContent = err.message;
         });
         $("results").append(button);
       });
@@ -163,6 +182,11 @@
       });
     };
     $("back").onclick = showSearch;
+    $("player").ontimeupdate = syncAudio;
+    $("player").onplay = () => { $("audio").currentTime = $("player").currentTime; $("audio").play().catch(() => {}); };
+    $("player").onpause = () => $("audio").pause();
+    $("player").onseeked = () => { $("audio").currentTime = $("player").currentTime; };
+    $("player").onended = () => $("audio").pause();
     fetch("/api/health").then(readJson).then((data) => {
       $("health").textContent = data.ok
         ? "Client gọi API " + (data.apiBase || "https://youtubeapi.queensoft.me") + ". Tối đa " + data.maxQuality + "."

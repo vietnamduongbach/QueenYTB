@@ -14,17 +14,20 @@ Khác biệt duy nhất: tìm kiếm và lấy luồng video/audio do API quyế
 3. Người dùng mở một video.
 4. Client gọi thông tin luồng.
 5. API trả `videoStreams`, `videoOnlyStreams`, `audioStreams` và cặp luồng `selected`.
-6. Client phát bằng luồng API đã chọn.
+6. Client phát `selected.videoStream.url` cùng `selected.audioStream.url`.
 
-Client không tự tách YouTube, không tự chọn luồng.
+Client không tự tách YouTube, không tự chọn luồng. API trả hình và tiếng riêng, tối đa 1080p. Không gọi `/api/stream` hay `/api/media`.
 
 ## API client dùng
 
 | Việc NewPipe làm trên máy | QueenYTB gọi |
 | --- | --- |
+| Kiểm tra | `GET https://youtubeapi.queensoft.me/api/health` |
 | Search | `GET https://youtubeapi.queensoft.me/api/search?q=` |
 | Mở video, lấy stream | `GET https://youtubeapi.queensoft.me/api/streams/:videoId` |
-| Phát | `GET https://youtubeapi.queensoft.me/api/stream/:videoId` |
+| Phát | URL trong `selected.videoStream` và `selected.audioStream` |
+
+Hướng dẫn đầy đủ: https://youtubeapi.queensoft.me/#api-guide
 
 ## Chạy client
 

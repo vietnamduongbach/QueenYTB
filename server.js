@@ -81,10 +81,6 @@ app.get("/api/health", async (_req, res) => {
 app.get("/api/search", proxyApi);
 app.get("/api/streams/:videoId", proxyApi);
 app.get("/api/mp4/:videoId", proxyApi);
-app.get("/api/stream/:videoId", proxyApi);
-app.head("/api/stream/:videoId", proxyApi);
-app.get("/api/media/:videoId/:itag", proxyApi);
-app.head("/api/media/:videoId/:itag", proxyApi);
 
 app.listen(port, bindHost, () => {
   console.log(`QueenYTB đang chạy tại http://127.0.0.1:${port}`);
